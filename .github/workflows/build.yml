@@ -1,0 +1,38 @@
+name: Build VipCode
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Unpack zip
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zips = Get-ChildItem -Recurse -Filter *.zip | Where-Object {
+            $a = [IO.Compression.ZipFile]::OpenRead($_.FullName)
+            try { @($a.Entries | Where-Object { $_.Name -eq 'VipCode.csproj' }).Count -gt 0 }
+            finally { $a.Dispose() }
+          }
+          if (-not $zips) { throw 'No zip with VipCode.csproj in repository' }
+          if (@($zips).Count -gt 1) { throw "Keep only one project zip: $($zips.Name -join ', ')" }
+          Expand-Archive -LiteralPath @($zips)[0].FullName -DestinationPath "$env:RUNNER_TEMP/src" -Force
+
+      - name: Publish
+        shell: pwsh
+        run: |
+          $proj = Get-ChildItem "$env:RUNNER_TEMP/src" -Recurse -Filter VipCode.csproj | Select-Object -First 1
+          dotnet publish $proj.FullName -c Release -o "$env:GITHUB_WORKSPACE/publish"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VipCode-Windows
+          path: publish/VipCode.exe
